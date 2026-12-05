@@ -66,27 +66,62 @@ function speak(text, onDone = null) {
 }
 
 // --- GERÇEK ZAMANLI MODELLERİ YÜKLE ---
+async function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} zaman aşımı`)), ms)),
+  ]);
+}
+
 async function loadModels() {
   const badge = document.getElementById("modelBadge");
   const sub = document.getElementById("connSubtitle");
-  try {
-    badge.textContent = "Nesne Modeli Yükleniyor...";
-    state.cocoModel = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+  let objOk = false;
+  let faceOk = false;
 
-    badge.textContent = "Yüz Modeli Yükleniyor...";
-    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
-    await Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
-    ]);
-    state.faceReady = true;
-    badge.textContent = "Nesne + Yüz Modelleri Hazır";
-    sub.textContent = state.camStream ? "Kamera aktif · 3 sn tarama" : "Modeller hazır · Kamera bekleniyor";
+  try {
+    badge.textContent = "Nesne Modeli İndiriliyor...";
+    if (typeof cocoSsd !== "undefined") {
+      state.cocoModel = await withTimeout(
+        cocoSsd.load({ base: "lite_mobilenet_v2" }),
+        25000,
+        "Nesne modeli"
+      );
+      objOk = true;
+    }
   } catch (err) {
-    console.error(err);
-    badge.textContent = "Model yükleme hatası (İnternet?)";
-    sub.textContent = "Model yüklenemedi";
+    console.error("Nesne modeli hatası:", err);
+  }
+
+  try {
+    badge.textContent = objOk ? "Nesne ✓ · Yüz Modeli İndiriliyor..." : "Yüz Modeli İndiriliyor...";
+    if (typeof faceapi !== "undefined") {
+      const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
+      await withTimeout(
+        Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+        ]),
+        25000,
+        "Yüz modeli"
+      );
+      state.faceReady = true;
+      faceOk = true;
+    }
+  } catch (err) {
+    console.error("Yüz modeli hatası:", err);
+  }
+
+  if (objOk && faceOk) {
+    badge.textContent = "Nesne ✓ · Yüz ✓ Hazır";
+    sub.textContent = state.camStream ? "Kamera aktif · 0,5 sn tarama" : "Modeller hazır · Kamera bekleniyor";
+  } else if (objOk || faceOk) {
+    badge.textContent = `${objOk ? "Nesne ✓" : "Nesne ✗"} · ${faceOk ? "Yüz ✓" : "Yüz ✗"}`;
+    sub.textContent = "Kısmi model hazır · Kamera açılabilir";
+  } else {
+    badge.textContent = "Modeller yüklenemedi";
+    sub.textContent = "İnternet/CDN erişimini kontrol edin";
   }
 }
 

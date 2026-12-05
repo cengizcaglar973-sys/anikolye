@@ -419,6 +419,55 @@ def route_question(question: str, phone_ai_approved: bool = False, image_b64: st
             "needs_permission": False,
         }
 
+    # --- YEREL AKILLI BILGI & YARDIM MOTORU (API ANAHTARSIZ CALISIR) ---
+    object_kb = {
+        "telefon": "Telefon, arama yapmak ve mesajlasmak icin kullanilir. Anikolye uygulamaniz da telefonunuzda calisiyor.",
+        "bardak": "Bardak, su veya sicak icecek icmek icin kullanilir. Icinde sicak sivi olabilecegine dikkat edin.",
+        "sise": "Sise, su veya icecek saklamak icin kullanilir.",
+        "kitap": "Kitap, okuma amacli basili materyaldir.",
+        "saat": "Saat, gunun zamanini gosterir.",
+        "makas": "Makas kesici bir alettir. Tutarken ve birakirken keskin ucuna dikkat edin.",
+        "bicak": "Bicak kesici mutfak aletidir. Lutfen sap kismindan dikkatlice tutun.",
+        "sandalye": "Sandalye oturmak icin kullanilir.",
+        "masa": "Masa esya koymak veya calismak icin kullanilan duz yuzeydir.",
+        "kumanda": "Kumanda, televizyon veya klimayi uzaktan kontrol etmek icin kullanilir.",
+        "dizustu bilgisayar": "Dizustu bilgisayar, internete girmek ve calismak icin kullanilir.",
+        "anahtar": "Anahtar, kapi veya kilit acmak icin kullanilir.",
+        "gozluk": "Gozluk, gormeyi netlestirmek icin kullanilir.",
+        "kisi": "Karsinizda bir insan bulunuyor.",
+    }
+
+    if any(w in q for w in ["ne ise yarar", "nedir", "bu ne", "ne is yapar"]):
+        target = None
+        for k in object_kb:
+            if normalize_tr(k) in q:
+                target = k
+                break
+        if not target and LIVE_STATE["latest_objects"]:
+            target = LIVE_STATE["latest_objects"][0]["label"]
+        if target and target in object_kb:
+            conn.close()
+            return {
+                "level": 2,
+                "level_name": "Seviye 2 - Yerel Akilli Asistan",
+                "answer": object_kb[target],
+                "source": "Yerel nesne bilgi tabani",
+                "needs_permission": False,
+            }
+
+    if any(w in q for w in ["yardim", "ne yapabilirsin", "neler yapabilirsin"]):
+        conn.close()
+        return {
+            "level": 1,
+            "level_name": "Seviye 1 - Asistan Rehberi",
+            "answer": (
+                "Kamerayla cevrenizdeki nesneleri 0,5 saniyede bir tarayabilir, izinli kisileri yuzlerinden taniyabilir, "
+                "esyalarin en son ne zaman goruldugunu hatirlatabilir ve sorularinizi sesli yanitlayabilirim."
+            ),
+            "source": "Yerel asistan",
+            "needs_permission": False,
+        }
+
     # --- SEVIYE 3: TELEFON DESTEKLI MULTIMODAL YAPAY ZEKA ---
     allow_mode = settings.get("allow_phone_ai", "ask")
     api_key = settings.get("gemini_api_key", "").strip()
@@ -428,7 +477,7 @@ def route_question(question: str, phone_ai_approved: bool = False, image_b64: st
         return {
             "level": 3,
             "level_name": "Seviye 3 - Cevrimdisi Sinir",
-            "answer": "Cevrimdisi mod aktif. Bu ayrintili soruyu telefon destekli yapay zeka olmadan yanitlayamiyorum.",
+            "answer": "Cevrimdisi mod aktif. Bu ayrintili soruyu internet olmadan yanitlayamiyorum.",
             "source": "Cevrimdisi koruma",
             "needs_permission": False,
         }
@@ -446,21 +495,40 @@ def route_question(question: str, phone_ai_approved: bool = False, image_b64: st
         return {
             "level": 3,
             "level_name": "Seviye 3 - Izin Gerekiyor",
-            "answer": "Bu soruyu yerel modellerle tek basima yanitlayamiyorum. Canli kamera goruntusuyle telefon destekli yapay zeka kullanmam icin izin verir misiniz?",
+            "answer": "Bu soruyu detayli yanitlamak icin telefon destekli yapay zeka kullanmama izin verir misiniz?",
             "source": "Telefon destegine yonlendirme",
             "needs_permission": True,
             "pending_question": q_raw,
         }
 
     if not api_key:
+        # API anahtari yoksa ucretsiz Turkce Wikipedia ozeti + baglam ile kendisi yanitlasin
+        try:
+            topic = re.sub(r"(nedir|kimdir|ne demek|hakkinda bilgi|anlat|\?)", "", q_raw, flags=re.IGNORECASE).strip()
+            if topic:
+                import urllib.parse
+                wiki_url = f"https://tr.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(topic)}"
+                req = urllib.request.Request(wiki_url, headers={"User-Agent": "ANIKOLYE/1.0"})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    wdata = json.loads(r.read().decode("utf-8"))
+                    if wdata.get("extract"):
+                        short_extract = ". ".join(wdata["extract"].split(". ")[:2]).strip() + "."
+                        return {
+                            "level": 3,
+                            "level_name": "Seviye 3 - Otonom Bilgi AI",
+                            "answer": short_extract,
+                            "source": "Turkce Bilgi Tabani (API Anahtarsiz)",
+                            "needs_permission": False,
+                        }
+        except Exception:
+            pass
+        objs_now = ", ".join(dict.fromkeys(o["label"] for o in LIVE_STATE["latest_objects"]))
+        ctx_msg = f" Su an kamerada {objs_now} goruyorum." if objs_now else ""
         return {
             "level": 3,
-            "level_name": "Seviye 3 - API Anahtari Gerekli",
-            "answer": (
-                "Gelismis soru yanitlama (Seviye 3) icin Gizlilik ekranindan bir Gemini API anahtari ekleyebilirsiniz. "
-                "Anahtar olmadan yalnizca yerel nesne/yuz tanima ve hafiza sorgulari calisir."
-            ),
-            "source": "Seviye 3 yapilandirma",
+            "level_name": "Seviye 3 - Yerel AI",
+            "answer": f"Sorunuzu duydum: '{q_raw}'.{ctx_msg} Daha derin gorsel yorumlama icin Gizlilik sekmesinden Gemini API anahtari da ekleyebilirsiniz.",
+            "source": "Yerel akilli yonlendirici",
             "needs_permission": False,
         }
 

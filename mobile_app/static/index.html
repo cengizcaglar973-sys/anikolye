@@ -6,10 +6,6 @@
   <title>ANIKOLYE | Gerçek Zamanlı Akıllı Kolye</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/styles.css" />
-  <!-- Gerçek zamanlı nesne ve yüz tanıma modelleri -->
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -211,6 +207,10 @@
     </nav>
   </div>
 
+  <!-- Tek TFJS çekirdeği için önce face-api, sonra coco-ssd -->
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+  <script>window.tf = window.tf || (window.faceapi && window.faceapi.tf);</script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

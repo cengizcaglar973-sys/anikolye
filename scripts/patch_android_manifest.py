@@ -5,6 +5,7 @@ path = Path("android/app/src/main/AndroidManifest.xml")
 tree = ET.parse(path)
 root = tree.getroot()
 android = "{http://schemas.android.com/apk/res/android}"
+ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
 permissions = [
     ("android.permission.INTERNET", None),
     ("android.permission.CAMERA", None),

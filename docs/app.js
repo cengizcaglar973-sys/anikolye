@@ -427,16 +427,29 @@ document.getElementById("btnStartIpCam").addEventListener("click", () => {
   onCameraStarted("ESP32 / IP Kamera");
 });
 
-// --- WEB BLUETOOTH (BLE) KOLYE BAĞLANTISI ---
+// --- ANDROID YEREL BLE / WEB BLUETOOTH FALLBACK ---
 document.getElementById("btnBleConnect").addEventListener("click", async () => {
   const bleEl = document.getElementById("bleStatus");
   bleEl.classList.remove("hidden");
-  if (!navigator.bluetooth) {
-    bleEl.textContent = "Bu tarayıcı Web Bluetooth desteklemiyor (Android/Masaüstü Chrome kullanın). Not: Video aktarımı Bluetooth yerine 'Siteyle Telefon' veya 'ESP32/IP' ile yapılır.";
-    return;
-  }
+  bleEl.textContent = "Bluetooth kolye aranıyor...";
+
   try {
-    bleEl.textContent = "Bluetooth kolye aranıyor...";
+    const nativeBle = window.Capacitor?.Plugins?.AnikoBle;
+    if (nativeBle?.requestDevice) {
+      const result = await nativeBle.requestDevice();
+      state.batteryPercent = Number.isInteger(result.batteryPercent) ? result.batteryPercent : null;
+      document.getElementById("homeBatText").textContent =
+        state.batteryPercent === null ? "—" : `%${state.batteryPercent}`;
+      bleEl.textContent = `BLE Bağlandı: ${result.name || "ANIKOLYE"}` +
+        (state.batteryPercent === null ? "" : ` · Pil: %${state.batteryPercent}`);
+      return;
+    }
+
+    if (!navigator.bluetooth) {
+      bleEl.textContent = "Bu tarayıcı Bluetooth bağlantısını desteklemiyor.";
+      return;
+    }
+
     const device = await navigator.bluetooth.requestDevice({
       acceptAllDevices: true,
       optionalServices: ["battery_service"],
@@ -454,7 +467,7 @@ document.getElementById("btnBleConnect").addEventListener("click", async () => {
     } catch (_) {}
     bleEl.textContent = `BLE Bağlandı: ${device.name || "ANIKOLYE"}${batText}`;
   } catch (err) {
-    bleEl.textContent = "Bluetooth bağlantısı iptal edildi veya bulunamadı.";
+    bleEl.textContent = err?.message || "Bluetooth bağlantısı kurulamadı.";
   }
 });
 

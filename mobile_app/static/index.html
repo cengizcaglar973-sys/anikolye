@@ -207,10 +207,11 @@
     </nav>
   </div>
 
-  <!-- Tek TFJS çekirdeği için önce face-api, sonra coco-ssd -->
+  <!-- Tek TFJS çekirdeği için önce face-api, sonra coco-ssd + mobilenet -->
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
   <script>window.tf = window.tf || (window.faceapi && window.faceapi.tf);</script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -2,19 +2,57 @@
 
 const TR_LABELS = {
   person: "kişi", bicycle: "bisiklet", car: "araba", motorcycle: "motosiklet",
-  bus: "otobüs", truck: "kamyon", traffic_light: "trafik ışığı", bench: "bank",
-  bird: "kuş", cat: "kedi", dog: "köpek", backpack: "sırt çantası",
-  umbrella: "şemsiye", handbag: "el çantası", tie: "kravat", suitcase: "bavul",
-  bottle: "şişe", "wine glass": "kadeh", cup: "bardak", fork: "çatal",
+  airplane: "uçak", bus: "otobüs", train: "tren", truck: "kamyon", boat: "tekne",
+  "traffic light": "trafik ışığı", "fire hydrant": "yangın musluğu", "stop sign": "dur işareti",
+  "parking meter": "parkmetre", bench: "bank", bird: "kuş", cat: "kedi", dog: "köpek",
+  horse: "at", sheep: "koyun", cow: "inek", elephant: "fil", bear: "ayı", zebra: "zebra", giraffe: "zürafa",
+  backpack: "sırt çantası", umbrella: "şemsiye", handbag: "el çantası", tie: "kravat", suitcase: "bavul",
+  frisbee: "frizbi", skis: "kayak", snowboard: "snowboard", "sports ball": "top", kite: "uçurtma",
+  "baseball bat": "sopa", "baseball glove": "eldiven", skateboard: "kaykay", surfboard: "sörf tahtası",
+  "tennis racket": "raket", bottle: "şişe", "wine glass": "kadeh", cup: "bardak", fork: "çatal",
   knife: "bıçak", spoon: "kaşık", bowl: "kase", banana: "muz", apple: "elma",
-  sandwich: "sandviç", orange: "portakal", chair: "sandalye", couch: "koltuk",
+  sandwich: "sandviç", orange: "portakal", broccoli: "brokoli", carrot: "havuç", "hot dog": "sosisli",
+  pizza: "pizza", donut: "donut", cake: "pasta", chair: "sandalye", couch: "koltuk",
   "potted plant": "saksı bitkisi", bed: "yatak", "dining table": "masa",
   toilet: "tuvalet", tv: "televizyon", laptop: "dizüstü bilgisayar", mouse: "fare",
   remote: "kumanda", keyboard: "klavye", "cell phone": "telefon",
   microwave: "mikrodalga", oven: "fırın", toaster: "tost makinesi", sink: "lavabo",
   refrigerator: "buzdolabı", book: "kitap", clock: "saat", vase: "vazo",
-  scissors: "makas", "teddy bear": "peluş oyuncak", toothbrush: "diş fırçası",
+  scissors: "makas", "teddy bear": "peluş oyuncak", "hair drier": "saç kurutma makinesi", toothbrush: "diş fırçası",
 };
+
+const IMAGENET_TR = [
+  ["remote control", "kumanda"], ["sunglass", "gözlük"], ["loupe", "gözlük"],
+  ["wallet", "cüzdan"], ["billfold", "cüzdan"], ["purse", "cüzdan"],
+  ["padlock", "kilit / anahtar"], ["combination lock", "kilit"], ["key", "anahtar"],
+  ["pill bottle", "ilaç kutusu"], ["medicine chest", "ilaç kutusu"],
+  ["ballpoint", "kalem"], ["fountain pen", "kalem"], ["quill", "kalem"],
+  ["digital watch", "kol saati"], ["analog clock", "saat"], ["wall clock", "duvar saati"],
+  ["coffee mug", "fincan / bardak"], ["espresso", "fincan"], ["water bottle", "su şişesi"],
+  ["cellular telephone", "telefon"], ["ipod", "telefon / müzik çalar"],
+  ["notebook", "dizüstü bilgisayar"], ["laptop", "dizüstü bilgisayar"],
+  ["computer keyboard", "klavye"], ["space bar", "klavye"], ["mouse", "fare"],
+  ["headphone", "kulaklık"], ["earphone", "kulaklık"], ["microphone", "mikrofon"],
+  ["spectacles", "gözlük"], ["envelope", "zarf"], ["paper towel", "peçete"],
+  ["plate", "tabak"], ["wooden spoon", "kaşık"], ["ladle", "kepçe"],
+  ["table lamp", "masa lambası"], ["lampshade", "lamba"], ["electric fan", "vantilatör"],
+  ["pillow", "yastık"], ["shoe", "ayakkabı"], ["sneaker", "spor ayakkabı"],
+  ["sandal", "terlik / sandalet"], ["sock", "çorap"], ["jersey", "kıyafet"],
+  ["backpack", "sırt çantası"], ["umbrella", "şemsiye"], ["scissors", "makas"],
+  ["toothbrush", "diş fırçası"], ["hair spray", "sprey şişesi"], ["soap dispenser", "sabunluk"],
+  ["monitor", "monitör / ekran"], ["television", "televizyon"], ["printer", "yazıcı"],
+  ["power drill", "matkap"], ["hammer", "çekiç"], ["screwdriver", "tornavida"],
+  ["banana", "muz"], ["apple", "elma"], ["orange", "portakal"], ["lemon", "limon"],
+  ["coffee pot", "kahve makinesi / demlik"], ["teapot", "çaydanlık"], ["toaster", "tost makinesi"],
+];
+
+function translateImageNet(rawClass) {
+  const lower = rawClass.toLowerCase();
+  for (const [eng, tr] of IMAGENET_TR) {
+    if (lower.includes(eng)) return tr;
+  }
+  return null;
+}
 
 const state = {
   autoTts: true,
@@ -23,7 +61,9 @@ const state = {
   camStream: null,
   facingMode: "environment",
   cocoModel: null,
+  mobilenetModel: null,
   faceReady: false,
+  scanCount: 0,
   scanTimer: null,
   isScanning: false,
   pendingQuestion: null,
@@ -77,14 +117,22 @@ async function loadModels() {
   const badge = document.getElementById("modelBadge");
   const sub = document.getElementById("connSubtitle");
   let objOk = false;
+  let clsOk = false;
   let faceOk = false;
 
   try {
-    badge.textContent = "Nesne Modeli İndiriliyor...";
+    if (window.tf && tf.setBackend) {
+      await tf.setBackend("webgl").catch(() => tf.setBackend("cpu"));
+      await tf.ready();
+    }
+  } catch (_) {}
+
+  try {
+    badge.textContent = "Gelişmiş Nesne Modeli Yükleniyor...";
     if (typeof cocoSsd !== "undefined") {
       state.cocoModel = await withTimeout(
-        cocoSsd.load({ base: "lite_mobilenet_v2" }),
-        25000,
+        cocoSsd.load({ base: "mobilenet_v2" }),
+        30000,
         "Nesne modeli"
       );
       objOk = true;
@@ -94,7 +142,21 @@ async function loadModels() {
   }
 
   try {
-    badge.textContent = objOk ? "Nesne ✓ · Yüz Modeli İndiriliyor..." : "Yüz Modeli İndiriliyor...";
+    badge.textContent = "1000+ Nesne Sınıflandırıcı Yükleniyor...";
+    if (typeof mobilenet !== "undefined") {
+      state.mobilenetModel = await withTimeout(
+        mobilenet.load({ version: 2, alpha: 1.0 }),
+        30000,
+        "MobileNet"
+      );
+      clsOk = true;
+    }
+  } catch (err) {
+    console.error("MobileNet hatası:", err);
+  }
+
+  try {
+    badge.textContent = "Yüz Tanıma Modeli Yükleniyor...";
     if (typeof faceapi !== "undefined") {
       const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
       await withTimeout(
@@ -113,12 +175,9 @@ async function loadModels() {
     console.error("Yüz modeli hatası:", err);
   }
 
-  if (objOk && faceOk) {
-    badge.textContent = "Nesne ✓ · Yüz ✓ Hazır";
+  if (objOk || clsOk || faceOk) {
+    badge.textContent = `Nesne${objOk ? "✓" : "✗"} · Detay${clsOk ? "✓" : "✗"} · Yüz${faceOk ? "✓" : "✗"}`;
     sub.textContent = state.camStream ? "Kamera aktif · 0,5 sn tarama" : "Modeller hazır · Kamera bekleniyor";
-  } else if (objOk || faceOk) {
-    badge.textContent = `${objOk ? "Nesne ✓" : "Nesne ✗"} · ${faceOk ? "Yüz ✓" : "Yüz ✗"}`;
-    sub.textContent = "Kısmi model hazır · Kamera açılabilir";
   } else {
     badge.textContent = "Modeller yüklenemedi";
     sub.textContent = "İnternet/CDN erişimini kontrol edin";
@@ -233,23 +292,39 @@ async function runScan(forceSave = false) {
     overlay.height = video.videoHeight;
     ctx.clearRect(0, 0, overlay.width, overlay.height);
 
-    // 1. Nesne Tanıma (COCO-SSD)
+    // 1. Gelişmiş Nesne Tanıma (COCO-SSD mobilenet_v2 + MobileNet 1000-sınıf)
     let detectedObjects = [];
     if (state.cocoModel) {
-      const preds = await state.cocoModel.detect(video);
+      const preds = await state.cocoModel.detect(video, 15, 0.30);
       for (const p of preds) {
-        if (p.score < 0.45) continue;
         const trName = TR_LABELS[p.class] || p.class;
         detectedObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
       }
     }
 
-    // 2. Yüz Algılama + 128-D Vektör Çıkarma (face-api.js)
+    if (state.mobilenetModel) {
+      const clsPreds = await state.mobilenetModel.classify(video, 3);
+      for (const c of clsPreds) {
+        if (c.probability < 0.22) continue;
+        const tr = translateImageNet(c.className);
+        if (tr && !detectedObjects.some((o) => o.label === tr)) {
+          detectedObjects.push({
+            label: tr,
+            confidence: Number(c.probability.toFixed(2)),
+            bbox: [video.videoWidth * 0.22, video.videoHeight * 0.22, video.videoWidth * 0.56, video.videoHeight * 0.56],
+          });
+          break;
+        }
+      }
+    }
+
+    // 2. Yüz Algılama + 128-D (Her 2 taramada bir yüz, her 0.5sn'de nesne)
+    state.scanCount = (state.scanCount || 0) + 1;
     let faceDetections = [];
     let faceDescriptors = [];
-    if (state.faceReady) {
+    if (state.faceReady && (forceSave || state.scanCount % 2 === 1)) {
       const faces = await faceapi
-        .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+        .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 192, scoreThreshold: 0.45 }))
         .withFaceLandmarks()
         .withFaceDescriptors();
       faceDetections = faces;

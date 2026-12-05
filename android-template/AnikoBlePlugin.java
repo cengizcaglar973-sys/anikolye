@@ -34,7 +34,8 @@ import java.util.UUID;
 
 @CapacitorPlugin(name = "AnikoBle", permissions = {
     @Permission(alias = "bleScan", strings = { Manifest.permission.BLUETOOTH_SCAN }),
-    @Permission(alias = "bleConnect", strings = { Manifest.permission.BLUETOOTH_CONNECT })
+    @Permission(alias = "bleConnect", strings = { Manifest.permission.BLUETOOTH_CONNECT }),
+    @Permission(alias = "bleLocation", strings = { Manifest.permission.ACCESS_FINE_LOCATION })
 })
 public class AnikoBlePlugin extends Plugin {
     private static final UUID BATTERY_SERVICE = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb");
@@ -48,19 +49,27 @@ public class AnikoBlePlugin extends Plugin {
 
     @PluginMethod
     public void requestDevice(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            (getPermissionState("bleScan") != PermissionState.GRANTED ||
-             getPermissionState("bleConnect") != PermissionState.GRANTED)) {
-            requestPermissionForAliases(new String[]{"bleScan", "bleConnect"}, call, "blePermissionResult");
-        } else {
-            beginScan(call);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (getPermissionState("bleScan") != PermissionState.GRANTED ||
+                getPermissionState("bleConnect") != PermissionState.GRANTED) {
+                requestPermissionForAliases(new String[]{"bleScan", "bleConnect"}, call, "blePermissionResult");
+                return;
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                   getPermissionState("bleLocation") != PermissionState.GRANTED) {
+            requestPermissionForAliases(new String[]{"bleLocation"}, call, "blePermissionResult");
+            return;
         }
+        beginScan(call);
     }
 
     @PermissionCallback
     private void blePermissionResult(PluginCall call) {
-        if (getPermissionState("bleScan") == PermissionState.GRANTED &&
-            getPermissionState("bleConnect") == PermissionState.GRANTED) beginScan(call);
+        boolean granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            ? getPermissionState("bleScan") == PermissionState.GRANTED &&
+              getPermissionState("bleConnect") == PermissionState.GRANTED
+            : getPermissionState("bleLocation") == PermissionState.GRANTED;
+        if (granted) beginScan(call);
         else call.reject("Bluetooth izni verilmedi.");
     }
 
@@ -122,7 +131,7 @@ public class AnikoBlePlugin extends Plugin {
                     JSObject out=new JSObject(); String name="ANİKOLYE";
                     try { if(device.getName()!=null) name=device.getName(); } catch(SecurityException ignored) {}
                     out.put("name",name); out.put("connected",status==BluetoothGatt.GATT_SUCCESS);
-                    out.put("batteryPercent",pct==null?com.getcapacitor.JSObject.NULL:pct);
+                    out.put("batteryPercent",pct==null?org.json.JSONObject.NULL:pct);
                     if(pendingCall!=null) { pendingCall.resolve(out); pendingCall=null; }
                 }
             });

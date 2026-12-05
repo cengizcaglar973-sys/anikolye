@@ -147,27 +147,62 @@ function speak(text, onDone = null) {
 }
 
 // --- MODELLERİ YÜKLE ---
+async function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`${label} zaman aşımı`)), ms)),
+  ]);
+}
+
 async function loadModels() {
   const badge = document.getElementById("modelBadge");
   const sub = document.getElementById("connSubtitle");
-  try {
-    badge.textContent = "Nesne Modeli Yükleniyor...";
-    state.cocoModel = await cocoSsd.load({ base: "lite_mobilenet_v2" });
+  let objOk = false;
+  let faceOk = false;
 
-    badge.textContent = "Yüz Modeli Yükleniyor...";
-    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
-    await Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
-    ]);
-    state.faceReady = true;
-    badge.textContent = "Nesne + Yüz Modelleri Hazır";
-    sub.textContent = isCameraRunning() ? "Kamera aktif · 3 sn tarama" : "Modeller hazır · Kamera seçebilirsiniz";
+  try {
+    badge.textContent = "Nesne Modeli İndiriliyor...";
+    if (typeof cocoSsd !== "undefined") {
+      state.cocoModel = await withTimeout(
+        cocoSsd.load({ base: "lite_mobilenet_v2" }),
+        25000,
+        "Nesne modeli"
+      );
+      objOk = true;
+    }
   } catch (err) {
-    console.error(err);
-    badge.textContent = "Model yükleme hatası";
-    sub.textContent = "İnternet bağlantısını kontrol edin";
+    console.error("Nesne modeli hatası:", err);
+  }
+
+  try {
+    badge.textContent = objOk ? "Nesne ✓ · Yüz Modeli İndiriliyor..." : "Yüz Modeli İndiriliyor...";
+    if (typeof faceapi !== "undefined") {
+      const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/";
+      await withTimeout(
+        Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+        ]),
+        25000,
+        "Yüz modeli"
+      );
+      state.faceReady = true;
+      faceOk = true;
+    }
+  } catch (err) {
+    console.error("Yüz modeli hatası:", err);
+  }
+
+  if (objOk && faceOk) {
+    badge.textContent = "Nesne ✓ · Yüz ✓ Hazır";
+    sub.textContent = isCameraRunning() ? "Kamera aktif · 0,5 sn tarama" : "Modeller hazır · Kamera seçebilirsiniz";
+  } else if (objOk || faceOk) {
+    badge.textContent = `${objOk ? "Nesne ✓" : "Nesne ✗"} · ${faceOk ? "Yüz ✓" : "Yüz ✗"}`;
+    sub.textContent = "Kısmi model hazır · Kamera açılabilir";
+  } else {
+    badge.textContent = "Modeller yüklenemedi";
+    sub.textContent = "İnternet/CDN erişimini kontrol edin";
   }
 }
 
@@ -763,7 +798,7 @@ document.getElementById("btnLargeText").addEventListener("click", () => { saveLo
 document.getElementById("btnHighContrast").addEventListener("click", () => { saveLocalSettings({ high_contrast: String(!document.body.classList.contains("high-contrast")) }); applySettings(); });
 document.getElementById("selectPhoneAi").addEventListener("change", (e) => saveLocalSettings({ allow_phone_ai: e.target.value }));
 document.getElementById("chkAutoTts").addEventListener("change", (e) => { state.autoTts = e.target.checked; saveLocalSettings({ auto_tts: String(e.target.checked) }); });
-document.getElementById("chkOffline").addEventListener("change", (e) => saveLocalSettings({ offline_mode: String(e.target.checked) }); });
+document.getElementById("chkOffline").addEventListener("change", (e) => saveLocalSettings({ offline_mode: String(e.target.checked) }));
 document.getElementById("btnSaveKey").addEventListener("click", () => {
   const val = document.getElementById("inputGeminiKey").value.trim();
   saveLocalSettings({ gemini_api_key: val });

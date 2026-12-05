@@ -213,6 +213,13 @@ async function startLocalCamera() {
 
 function onCameraStarted(label) {
   document.getElementById("camPlaceholder").style.display = "none";
+  const pPrev = document.getElementById("personCamPreview");
+  const pHold = document.getElementById("personCamPlaceholder");
+  if (pPrev && state.camStream) {
+    pPrev.srcObject = state.camStream;
+    pPrev.play().catch(() => {});
+    if (pHold) pHold.style.display = "none";
+  }
   document.getElementById("btnToggleCam").innerHTML = "<span>⏹ Kamerayı Durdur</span>";
   document.getElementById("connDot").classList.remove("off");
   document.getElementById("connSubtitle").textContent = `${label} aktif · 0,5 sn tarama`;
@@ -230,6 +237,10 @@ function stopAllCameras() {
   if (state.peerCall) { state.peerCall.close(); state.peerCall = null; }
   if (state.peer) { state.peer.destroy(); state.peer = null; }
   video.srcObject = null;
+  const pPrev = document.getElementById("personCamPreview");
+  const pHold = document.getElementById("personCamPlaceholder");
+  if (pPrev) pPrev.srcObject = null;
+  if (pHold) pHold.style.display = "flex";
   ipImg.classList.add("hidden");
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   document.getElementById("camPlaceholder").style.display = "flex";

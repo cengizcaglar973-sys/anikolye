@@ -140,6 +140,12 @@
         <div class="card">
           <span class="label">Kameradan İzinli Kişi Kaydet</span>
           <div class="stack-form">
+            <div class="camera-box mini-cam-box">
+              <video id="personCamPreview" autoplay playsinline muted></video>
+              <div id="personCamPlaceholder" class="cam-placeholder">
+                Kamera kapalı. Yüz eklemek için önce kamerayı başlatın.
+              </div>
+            </div>
             <input id="personName" type="text" placeholder="Kişi Adı (Örn: Ahmet)" />
             <input id="personRel" type="text" placeholder="Yakınlık (Örn: Oğlu / Bakıcı)" />
             <div class="face-capture-row">

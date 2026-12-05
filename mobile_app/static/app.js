@@ -119,6 +119,13 @@ async function startCamera() {
     });
     video.srcObject = state.camStream;
     await video.play();
+    const pPrev = document.getElementById("personCamPreview");
+    const pHold = document.getElementById("personCamPlaceholder");
+    if (pPrev) {
+      pPrev.srcObject = state.camStream;
+      pPrev.play().catch(() => {});
+      if (pHold) pHold.style.display = "none";
+    }
 
     document.getElementById("camPlaceholder").style.display = "none";
     document.getElementById("btnToggleCam").innerHTML = "<span>⏹ Kamerayı Durdur</span>";
@@ -148,6 +155,10 @@ function stopCamera() {
     state.camStream = null;
   }
   video.srcObject = null;
+  const pPrev = document.getElementById("personCamPreview");
+  const pHold = document.getElementById("personCamPlaceholder");
+  if (pPrev) pPrev.srcObject = null;
+  if (pHold) pHold.style.display = "flex";
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   document.getElementById("camPlaceholder").style.display = "flex";
   document.getElementById("btnToggleCam").innerHTML = "<span>📷 Kamerayı Başlat</span>";

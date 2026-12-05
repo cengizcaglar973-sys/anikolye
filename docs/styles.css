@@ -99,6 +99,15 @@ body {
   border: 1px solid var(--border);
 }
 
+.camera-box.mini-cam-box {
+  aspect-ratio: 4 / 3;
+  max-height: 220px;
+}
+
+#personCamPreview {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+
 #camVideo, #ipCamImg, #camOverlay {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
 }

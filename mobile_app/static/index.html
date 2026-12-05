@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
+  <title>ANIKOLYE | Gerçek Zamanlı Akıllı Kolye</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/styles.css" />
+  <!-- Gerçek zamanlı nesne ve yüz tanıma modelleri -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Başlık -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot off" id="connDot" aria-hidden="true"></span>
+        <div>
+          <h1>ANIKOLYE</h1>
+          <p class="subtitle" id="connSubtitle">Modeller hazırlanıyor...</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btnLargeText" class="icon-btn" type="button" aria-pressed="false" title="Büyük Yazı">A+</button>
+        <button id="btnHighContrast" class="icon-btn" type="button" aria-pressed="false" title="Yüksek Kontrast">◐</button>
+      </div>
+    </header>
+
+    <main class="content" aria-live="polite">
+      <!-- 1. ANA EKRAN (GERÇEK KAMERA & 3 SN OTOMATİK TARAMA) -->
+      <section id="screen-home" class="screen active" aria-labelledby="nav-home">
+        <div class="card camera-card">
+          <div class="camera-header">
+            <span class="label">Canlı Kamera &amp; 3 Sn Otomatik Tarama</span>
+            <span id="modelBadge" class="badge muted-badge">Modeller Yükleniyor...</span>
+          </div>
+
+          <div class="camera-box">
+            <video id="camVideo" autoplay playsinline muted></video>
+            <canvas id="camOverlay"></canvas>
+            <div id="camPlaceholder" class="cam-placeholder">
+              Kamera kapalı. Gerçek taramayı başlatmak için aşağıdan kamerayı açın.
+            </div>
+          </div>
+
+          <div class="cam-controls">
+            <button id="btnToggleCam" class="big-action primary" type="button">
+              <span>📷 Kamerayı Başlat</span>
+            </button>
+            <button id="btnSwitchCam" class="small-btn" type="button" title="Ön/Arka Kamera">🔄 Çevir</button>
+          </div>
+
+          <div class="scan-status-row">
+            <label class="check-row">
+              <input id="chkAutoScan" type="checkbox" checked />
+              <span>3 saniyede bir otomatik tara ve hafızaya kaydet</span>
+            </label>
+            <span id="scanTimerText" class="muted">Beklemede</span>
+          </div>
+        </div>
+
+        <div class="action-grid two-col">
+          <button id="btnManualScan" class="big-action accent" type="button">
+            <span>⚡ Şimdi Tara</span>
+          </button>
+          <button id="btnGoAssistant" class="big-action primary" type="button">
+            <span>🎙️ Konuşmaya Başla</span>
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="status-row">
+            <div>
+              <span class="label">Canlı Algılama</span>
+              <p id="homeFeedback" class="feedback-text">Henüz tarama yapılmadı.</p>
+            </div>
+            <div class="bat-box">
+              <span class="label">Cihaz Pili</span>
+              <strong id="homeBatText" class="big-val">—</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SESLİ ASİSTAN & DOĞAL KONUŞMA EKRANI -->
+      <section id="screen-assistant" class="screen" aria-labelledby="nav-assistant">
+        <div class="card">
+          <div class="camera-header">
+            <span class="label">Sesli Sohbet (Türkçe)</span>
+            <label class="check-row compact">
+              <input id="chkHandsfree" type="checkbox" />
+              <span>Sürekli Dinle</span>
+            </label>
+          </div>
+          <div class="input-row">
+            <input id="questionInput" type="text" placeholder="Örn: Önümde ne var? veya Bu kişi kim?" autocomplete="off" />
+            <button id="btnMic" class="mic-btn" type="button" aria-label="Mikrofonla konuş">🎙️</button>
+          </div>
+          <button id="btnSendQuestion" class="big-action primary full-w" type="button">Sor / Konuş</button>
+        </div>
+
+        <div class="card">
+          <span class="label">Hızlı Sesli Komutlar</span>
+          <div class="quick-grid">
+            <button class="quick-btn" data-q="Önümde ne var?" type="button">Önümde ne var?</button>
+            <button class="quick-btn" data-q="Bu kişi kim?" type="button">Bu kişi kim?</button>
+            <button class="quick-btn" data-q="Anahtarımı nerede gördün?" type="button">Anahtarımı nerede gördün?</button>
+            <button class="quick-btn" data-q="En son ne gördün?" type="button">En son ne gördün?</button>
+          </div>
+        </div>
+
+        <!-- Sohbet Geçmişi -->
+        <div id="chatLog" class="chat-log"></div>
+
+        <!-- Seviye 3 İzin Kutusu -->
+        <div id="permissionBox" class="permission-box hidden">
+          <p><strong>Telefon Desteği İzni:</strong> Bu soruyu canlı kamera görüntüsüyle telefon destekli yapay zekâya sormama izin verir misiniz?</p>
+          <div class="perm-actions">
+            <button id="btnPermAllow" class="perm-btn allow" type="button">İzin Ver</button>
+            <button id="btnPermDeny" class="perm-btn deny" type="button">İzin Verme</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. NESNE HAFIZASI EKRANI -->
+      <section id="screen-objects" class="screen" aria-labelledby="nav-objects">
+        <div class="notice-banner">
+          <strong>Gerçek Kamera Hafızası:</strong> 3 saniyelik taramada algılanan nesneler burada saklanır. Kayıtlar eşyanın <em>son görüntülendiği zamanı</em> gösterir.
+        </div>
+        <div id="objectList" class="list-stack"></div>
+      </section>
+
+      <!-- 4. KİŞİ HAFIZASI & YÜZ TANIMA EKRANI -->
+      <section id="screen-people" class="screen" aria-labelledby="nav-people">
+        <div class="notice-banner">
+          <strong>Gerçek Yüz Tanıma (128-D):</strong> Açık izinle eklenen kişilerin yüz vektörü kaydedilir. Güven eşiği sağlanmazsa sistem isim tahmini yapmaz.
+        </div>
+        <div class="card">
+          <span class="label">Kameradan İzinli Kişi Kaydet</span>
+          <div class="stack-form">
+            <input id="personName" type="text" placeholder="Kişi Adı (Örn: Ahmet)" />
+            <input id="personRel" type="text" placeholder="Yakınlık (Örn: Oğlu / Bakıcı)" />
+            <div class="face-capture-row">
+              <button id="btnCaptureFace" class="small-btn" type="button">📸 Kameradan Yüz Örneği Al</button>
+              <span id="faceSampleStatus" class="muted">Henüz yüz alınmadı</span>
+            </div>
+            <label class="check-row">
+              <input id="personConsent" type="checkbox" />
+              <span>Bu kişinin yüz verisinin kaydedilmesi için açık izin alındı.</span>
+            </label>
+            <button id="btnAddPerson" class="big-action primary full-w" type="button">Kişiyi Hafızaya Kaydet</button>
+          </div>
+        </div>
+        <div id="peopleList" class="list-stack"></div>
+      </section>
+
+      <!-- 5. GİZLİLİK VE İZİN EKRANI -->
+      <section id="screen-privacy" class="screen" aria-labelledby="nav-privacy">
+        <div class="card">
+          <span class="label">Yapay Zekâ ve Gizlilik Ayarları</span>
+          <div class="stack-form">
+            <label class="field-label" for="selectPhoneAi">Telefon Destekli Yapay Zekâ (Seviye 3)</label>
+            <select id="selectPhoneAi">
+              <option value="ask">Her seferinde bana sor (Önerilen)</option>
+              <option value="always">Otomatik izin ver</option>
+              <option value="never">Hiçbir zaman kullanma (Tam yerel)</option>
+            </select>
+
+            <label class="field-label" for="inputGeminiKey">Gemini API Anahtarı (İsteğe Bağlı - Seviye 3 Canlı Görüntü Analizi)</label>
+            <input id="inputGeminiKey" type="password" placeholder="AIza... (Yalnızca bu cihazda saklanır)" />
+            <button id="btnSaveKey" class="small-btn" type="button">API Anahtarını Kaydet</button>
+
+            <label class="check-row">
+              <input id="chkAutoTts" type="checkbox" checked />
+              <span>Yanıtları otomatik sesli oku</span>
+            </label>
+
+            <label class="check-row">
+              <input id="chkOffline" type="checkbox" />
+              <span>Çevrimdışı mod (Seviye 3 interneti kapat)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="label">Veri Silme Kontrolü</span>
+          <button id="btnClearAll" class="big-action danger full-w" type="button">Tüm Nesne ve Kişi Kayıtlarını Sil</button>
+        </div>
+
+        <div class="notice-banner">
+          ANIKOLYE tıbbi teşhis/tedavi cihazı değildir ve görme engelli bireyler için beyaz baston veya rehber köpek yerine geçmez.
+        </div>
+      </section>
+    </main>
+
+    <!-- Alt Gezinme Çubuğu -->
+    <nav class="bottom-nav" aria-label="Ana Menü">
+      <button id="nav-home" class="nav-btn active" data-target="home" type="button">Kamera</button>
+      <button id="nav-assistant" class="nav-btn" data-target="assistant" type="button">Asistan</button>
+      <button id="nav-objects" class="nav-btn" data-target="objects" type="button">Nesneler</button>
+      <button id="nav-people" class="nav-btn" data-target="people" type="button">Kişiler</button>
+      <button id="nav-privacy" class="nav-btn" data-target="privacy" type="button">Gizlilik</button>
+    </nav>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

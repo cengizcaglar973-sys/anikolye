@@ -1,0 +1,10 @@
+{
+  "name": "ANIKOLYE Akıllı Kolye",
+  "short_name": "ANIKOLYE",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0ea5e9",
+  "lang": "tr",
+  "description": "Görme engelli ve Alzheimer bireyler için akıllı kolye uygulaması."
+}

@@ -1,0 +1,7 @@
+{
+  "appId": "com.anikolye.app",
+  "appName": "ANIKOLYE",
+  "webDir": "docs",
+  "bundledWebRuntime": false,
+  "server": { "androidScheme": "https" }
+}

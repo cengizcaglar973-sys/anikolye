@@ -215,9 +215,9 @@ function onCameraStarted(label) {
   document.getElementById("camPlaceholder").style.display = "none";
   document.getElementById("btnToggleCam").innerHTML = "<span>⏹ Kamerayı Durdur</span>";
   document.getElementById("connDot").classList.remove("off");
-  document.getElementById("connSubtitle").textContent = `${label} aktif · 3 sn tarama`;
+  document.getElementById("connSubtitle").textContent = `${label} aktif · 0,5 sn tarama`;
   startAutoScanLoop();
-  setTimeout(() => runScan(false), 700);
+  setTimeout(() => runScan(false), 300);
 }
 
 function stopAllCameras() {
@@ -351,12 +351,12 @@ document.getElementById("btnBleConnect").addEventListener("click", async () => {
   }
 });
 
-// --- 3 SANİYELİK OTOMATİK TARAMA ---
+// --- 0,5 SANİYELİK OTOMATİK TARAMA ---
 function startAutoScanLoop() {
   if (state.scanTimer) clearInterval(state.scanTimer);
   state.scanTimer = setInterval(() => {
     if (state.autoScan && isCameraRunning()) runScan(false);
-  }, 3000);
+  }, 500);
 }
 
 function getActiveVisualElement() {

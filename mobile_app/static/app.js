@@ -163,7 +163,7 @@ function startAutoScanLoop() {
     if (state.autoScan && state.camStream) {
       runScan(false);
     }
-  }, 3000);
+  }, 500);
 }
 
 function captureThumbnail(maxW = 240) {

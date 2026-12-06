@@ -523,6 +523,7 @@ function releaseWakeLock() {
 }
 
 const ANIMAL_LABELS = new Set(["köpek", "kedi", "kuş", "at", "koyun", "inek", "ayı", "fil", "zebra", "zürafa"]);
+const STRICT_LABELS = new Set(["araba", "otobüs", "kamyon", "motosiklet", "tren", "uçak", "tekne", "bıçak", "makas", "trafik ışığı"]);
 
 function boxesOverlap(a, b) {
   const [ax, ay, aw, ah] = a;
@@ -614,12 +615,13 @@ async function runScan(forceSave = false) {
     overlay.width = src.w;
     overlay.height = src.h;
 
-    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2)
+    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2 — yüksek doğruluk eşiği %55)
     let rawObjects = [];
     if (state.cocoModel) {
-      const preds = await state.cocoModel.detect(src.el, 10, 0.36);
+      const preds = await state.cocoModel.detect(src.el, 8, 0.55);
       for (const p of preds) {
         const trName = TR_LABELS[p.class] || p.class;
+        if (STRICT_LABELS.has(trName) && p.score < 0.72) continue;
         rawObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
       }
     }

@@ -76,19 +76,27 @@ const state = {
   faceReady: false,
   scanCount: 0,
   scanTimer: null,
+  renderTimer: null,
   isScanning: false,
   autoScan: true,
   autoTts: true,
+  backgroundMode: true,
   handsfree: false,
   pendingQuestion: null,
   pendingFaceEmbedding: null,
   pendingFaceThumb: null,
   latestObjects: [],
   latestFaces: [],
+  trackedObjects: [],       // { label, confidence, bbox, lastSeenAt }
+  trackedFaces: [],         // { matched, name, relation, confidence, box, lastSeenAt }
+  seenStreaks: {},          // { label: count } art arda kac kez goruldu
+  verifiedOverrides: {},    // { rawLabel: { realLabel, note, at } }
+  isVerifyingWithGemini: false,
   lastScanAt: null,
   lastSavedAt: {},
   batteryPercent: null,
   batteryCharging: null,
+  wakeLock: null,
 };
 
 const video = document.getElementById("camVideo");
@@ -211,11 +219,11 @@ async function loadModels() {
   } catch (_) {}
 
   try {
-    badge.textContent = "Gelişmiş Nesne Modeli Yükleniyor...";
+    badge.textContent = "Hızlı Nesne Modeli Yükleniyor...";
     if (typeof cocoSsd !== "undefined") {
       state.cocoModel = await withTimeout(
-        cocoSsd.load({ base: "mobilenet_v2" }),
-        30000,
+        cocoSsd.load({ base: "lite_mobilenet_v2" }),
+        25000,
         "Nesne modeli"
       );
       objOk = true;
@@ -225,11 +233,11 @@ async function loadModels() {
   }
 
   try {
-    badge.textContent = "1000+ Nesne Sınıflandırıcı Yükleniyor...";
+    badge.textContent = "Ek Nesne Sınıflandırıcı Yükleniyor...";
     if (typeof mobilenet !== "undefined") {
       state.mobilenetModel = await withTimeout(
-        mobilenet.load({ version: 2, alpha: 1.0 }),
-        30000,
+        mobilenet.load({ version: 2, alpha: 0.50 }),
+        25000,
         "MobileNet"
       );
       clsOk = true;
@@ -309,6 +317,7 @@ async function startLocalCamera() {
 
 function onCameraStarted(label) {
   document.getElementById("camPlaceholder").style.display = "none";
+  if (video.videoWidth && video.videoHeight) updateCameraBoxAspect(video.videoWidth, video.videoHeight);
   const pPrev = document.getElementById("personCamPreview");
   const pHold = document.getElementById("personCamPlaceholder");
   if (pPrev && state.camStream) {
@@ -319,12 +328,20 @@ function onCameraStarted(label) {
   document.getElementById("btnToggleCam").innerHTML = "<span>⏹ Kamerayı Durdur</span>";
   document.getElementById("connDot").classList.remove("off");
   document.getElementById("connSubtitle").textContent = `${label} aktif · 0,5 sn tarama`;
+  enableWakeLock();
+  if (state.renderTimer) clearInterval(state.renderTimer);
+  state.renderTimer = setInterval(renderTrackedOverlay, 120);
   startAutoScanLoop();
   setTimeout(() => runScan(false), 300);
 }
 
 function stopAllCameras() {
   if (state.scanTimer) { clearInterval(state.scanTimer); state.scanTimer = null; }
+  if (state.renderTimer) { clearInterval(state.renderTimer); state.renderTimer = null; }
+  releaseWakeLock();
+  state.trackedObjects = [];
+  state.trackedFaces = [];
+  state.seenStreaks = {};
   if (state.ipTimer) { clearInterval(state.ipTimer); state.ipTimer = null; }
   if (state.camStream) {
     state.camStream.getTracks().forEach((t) => t.stop());
@@ -483,6 +500,109 @@ function captureThumbnail(maxW = 240) {
   return c.toDataURL("image/jpeg", 0.65);
 }
 
+function updateCameraBoxAspect(w, h) {
+  if (!w || !h) return;
+  const mainBox = document.getElementById("mainCameraBox");
+  const pBox = document.getElementById("personCamBox");
+  if (mainBox) mainBox.style.aspectRatio = `${w} / ${h}`;
+  if (pBox) pBox.style.aspectRatio = `${w} / ${h}`;
+}
+
+async function enableWakeLock() {
+  if (!state.backgroundMode || !("wakeLock" in navigator)) return;
+  try {
+    state.wakeLock = await navigator.wakeLock.request("screen");
+  } catch (_) {}
+}
+
+function releaseWakeLock() {
+  if (state.wakeLock) {
+    state.wakeLock.release().catch(() => {});
+    state.wakeLock = null;
+  }
+}
+
+const ANIMAL_LABELS = new Set(["köpek", "kedi", "kuş", "at", "koyun", "inek", "ayı", "fil", "zebra", "zürafa"]);
+
+function boxesOverlap(a, b) {
+  const [ax, ay, aw, ah] = a;
+  const [bx, by, bw, bh] = b;
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+function renderTrackedOverlay() {
+  const now = Date.now();
+  const TTL_MS = 1800; // Nesne/yuz kaybolduktan sonra 1.8 sn sabit kalir, 1ms'de kaybolmaz
+  state.trackedObjects = state.trackedObjects.filter((o) => now - o.lastSeenAt <= TTL_MS);
+  state.trackedFaces = state.trackedFaces.filter((f) => now - f.lastSeenAt <= TTL_MS);
+
+  if (!overlay.width || !overlay.height) return;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  ctx.lineWidth = 2.5;
+  ctx.font = "bold 14px system-ui, sans-serif";
+
+  for (const o of state.trackedObjects) {
+    const [x, y, w, h] = o.bbox;
+    const displayLabel = state.verifiedOverrides[o.label]?.realLabel || o.label;
+    ctx.strokeStyle = o.verified ? "#a78bfa" : "#0ea5e9";
+    ctx.strokeRect(x, y, w, h);
+    const tag = `${displayLabel} %${Math.round(o.confidence * 100)}`;
+    ctx.fillStyle = o.verified ? "rgba(167,139,250,0.9)" : "rgba(14,165,233,0.88)";
+    ctx.fillRect(x, Math.max(0, y - 22), ctx.measureText(tag).width + 10, 20);
+    ctx.fillStyle = "#04131d";
+    ctx.fillText(tag, x + 5, Math.max(14, y - 7));
+  }
+
+  for (const f of state.trackedFaces) {
+    const box = f.box;
+    const known = f.matched;
+    ctx.strokeStyle = known ? "#10b981" : "#f59e0b";
+    ctx.strokeRect(box.x, box.y, box.width, box.height);
+    const label = known ? `${f.name} (%${Math.round(f.confidence * 100)})` : "Tanınmayan Kişi";
+    ctx.fillStyle = known ? "rgba(16,185,129,0.92)" : "rgba(245,158,11,0.92)";
+    ctx.fillRect(box.x, Math.max(0, box.y - 22), ctx.measureText(label).width + 10, 20);
+    ctx.fillStyle = "#04131d";
+    ctx.fillText(label, box.x + 5, Math.max(14, box.y - 7));
+  }
+}
+
+// Arka arkaya ayni nesne 8+ kez gorulurse tekil sirayla Gemini ile dogrula (takilma yapmaz)
+async function maybeVerifyRepeatedObject(rawLabel) {
+  if (state.isVerifyingWithGemini || rawLabel === "kişi") return;
+  const settings = getLocalSettings();
+  if (!settings.gemini_api_key || settings.offline_mode === "true") return;
+
+  const prev = state.verifiedOverrides[rawLabel];
+  if (prev && Date.now() - prev.at < 120000) return; // 2 dk icinde tekrar sorma
+
+  state.isVerifyingWithGemini = true;
+  try {
+    const imgB64 = captureThumbnail(400);
+    if (!imgB64) return;
+    const prompt = `Kameradaki nesne yerel model tarafindan '${rawLabel}' olarak etiketlendi. Bu goruntudeki ana nesne gercekten '${rawLabel}' mi, yoksa baska bir sey mi (orn: dolap, masa, kumanda)? Sadece tek kisa Turkce isim ve ne oldugunu yaz (ornek: dolap - esya saklamak icin kullanilir).`;
+    const r = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.gemini_api_key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: imgB64.split(",")[1] } }] }],
+        }),
+      }
+    );
+    const data = await r.json();
+    const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (txt) {
+      const shortName = txt.split("-")[0].split(".")[0].trim().toLowerCase().slice(0, 28);
+      state.verifiedOverrides[rawLabel] = { realLabel: shortName || rawLabel, note: txt, at: Date.now() };
+      document.getElementById("homeFeedback").textContent = `Gemini doğruladı: ${txt}`;
+    }
+  } catch (_) {
+  } finally {
+    state.isVerifyingWithGemini = false;
+  }
+}
+
 async function runScan(forceSave = false) {
   const src = getActiveVisualElement();
   if (!src || state.isScanning) return;
@@ -490,44 +610,24 @@ async function runScan(forceSave = false) {
   document.getElementById("scanTimerText").textContent = "Taranıyor...";
 
   try {
+    updateCameraBoxAspect(src.w, src.h);
     overlay.width = src.w;
     overlay.height = src.h;
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
 
-    // 1. Gelişmiş Nesne Tanıma (COCO-SSD mobilenet_v2 + MobileNet 1000-sınıf destekli)
-    const detectedObjects = [];
+    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2)
+    let rawObjects = [];
     if (state.cocoModel) {
-      const preds = await state.cocoModel.detect(src.el, 15, 0.30);
+      const preds = await state.cocoModel.detect(src.el, 10, 0.36);
       for (const p of preds) {
         const trName = TR_LABELS[p.class] || p.class;
-        detectedObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
+        rawObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
       }
     }
 
-    // Küçük/elde tutulan nesneler (kumanda, gözlük, anahtar, cüzdan, ilaç vb.) için MobileNetV2 merkez taraması
-    let centerTag = null;
-    if (state.mobilenetModel) {
-      const clsPreds = await state.mobilenetModel.classify(src.el, 3);
-      for (const c of clsPreds) {
-        if (c.probability < 0.22) continue;
-        const tr = translateImageNet(c.className);
-        if (tr && !detectedObjects.some((o) => o.label === tr)) {
-          centerTag = { label: tr, confidence: Number(c.probability.toFixed(2)) };
-          detectedObjects.push({
-            label: tr,
-            confidence: centerTag.confidence,
-            bbox: [src.w * 0.22, src.h * 0.22, src.w * 0.56, src.h * 0.56],
-            isCenter: true,
-          });
-          break;
-        }
-      }
-    }
-
-    // 2. Yüz Algılama & 128-D Eşleştirme (Hız için 2 taramada bir yüz, her 0.5sn'de nesne)
+    // 2. Yüz Algılama & 128-D Eşleştirme
     state.scanCount = (state.scanCount || 0) + 1;
     let faceDetections = [];
-    let matchedFaces = state.latestFaces;
+    let matchedFaces = [];
     if (state.faceReady && (forceSave || state.scanCount % 2 === 1)) {
       const faces = await faceapi
         .detectAllFaces(src.el, new faceapi.TinyFaceDetectorOptions({ inputSize: 192, scoreThreshold: 0.45 }))
@@ -537,63 +637,108 @@ async function runScan(forceSave = false) {
       matchedFaces = matchFacesLocal(faces.map((f) => Array.from(f.descriptor)));
     }
 
+    const nowMs = Date.now();
+    // Yüz kutularını sürekli takip listesine güncelle (yanıp sönme yok)
+    if (faceDetections.length > 0) {
+      state.trackedFaces = faceDetections.map((f, idx) => ({
+        box: f.detection.box,
+        matched: matchedFaces[idx]?.matched || false,
+        name: matchedFaces[idx]?.name || null,
+        relation: matchedFaces[idx]?.relation || "",
+        confidence: matchedFaces[idx]?.confidence || 0,
+        lastSeenAt: nowMs,
+      }));
+    }
+
+    // İnsan/yüz varken hayvan yanlış sınıflandırmasını ("beni köpek sandı") engelle
+    const personBoxes = rawObjects.filter((o) => o.label === "kişi").map((o) => o.bbox);
+    const faceBoxes = state.trackedFaces.map((f) => [f.box.x, f.box.y, f.box.width, f.box.height]);
+    const detectedObjects = rawObjects.filter((o) => {
+      if (!ANIMAL_LABELS.has(o.label)) return true;
+      if (o.confidence < 0.72) return false;
+      const overlapsHuman = [...personBoxes, ...faceBoxes].some((hb) => boxesOverlap(o.bbox, hb));
+      return !overlapsHuman;
+    });
+
+    // Yedek Sınıflandırıcı: Sadece kadrajda hiç nesne ve hiç insan/yüz yoksa hafif MobileNet çalışsın
+    if (state.mobilenetModel && detectedObjects.length === 0 && state.trackedFaces.length === 0 && (forceSave || state.scanCount % 2 === 0)) {
+      const clsPreds = await state.mobilenetModel.classify(src.el, 3);
+      for (const c of clsPreds) {
+        if (c.probability < 0.38) continue;
+        const tr = translateImageNet(c.className);
+        if (tr) {
+          detectedObjects.push({
+            label: tr,
+            confidence: Number(c.probability.toFixed(2)),
+            bbox: [src.w * 0.22, src.h * 0.22, src.w * 0.56, src.h * 0.56],
+          });
+          break;
+        }
+      }
+    }
+
+    // Sürekli takip listesini güncelle + art arda görülme sayacı (streak)
+    const activeSet = new Set(detectedObjects.map((o) => o.label));
+    for (const k of Object.keys(state.seenStreaks)) {
+      if (!activeSet.has(k)) state.seenStreaks[k] = 0;
+    }
+    for (const o of detectedObjects) {
+      state.seenStreaks[o.label] = (state.seenStreaks[o.label] || 0) + 1;
+      const existingIdx = state.trackedObjects.findIndex((t) => t.label === o.label);
+      const entry = {
+        label: o.label,
+        confidence: o.confidence,
+        bbox: o.bbox,
+        verified: Boolean(state.verifiedOverrides[o.label]),
+        lastSeenAt: nowMs,
+      };
+      if (existingIdx >= 0) state.trackedObjects[existingIdx] = entry;
+      else state.trackedObjects.push(entry);
+
+      // Arka arkaya 8 kez aynı şeyi gördüyse tekil sırayla Gemini'ye doğrulat
+      if (state.seenStreaks[o.label] >= 8) {
+        maybeVerifyRepeatedObject(o.label);
+      }
+    }
+
     const now = new Date();
-    const nowEpoch = Date.now() / 1000;
+    const nowEpoch = nowMs / 1000;
     const ts = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 8)}`;
     state.lastScanAt = now.toTimeString().slice(0, 8);
     state.latestObjects = detectedObjects;
-    state.latestFaces = matchedFaces;
+    if (matchedFaces.length) state.latestFaces = matchedFaces;
 
-    // 3. Hafızaya Kaydet (15 sn soğuma süresiyle)
+    // 3. Hafızaya Kaydet (En az 2 kez art arda görülme + 15 sn soğuma süresi)
     const thumb = (detectedObjects.length > 0 || forceSave) ? captureThumbnail(220) : null;
     const objs = getLocalObjects();
     let changed = false;
     for (const o of detectedObjects) {
-      const lastT = state.lastSavedAt[o.label] || 0;
+      if (!forceSave && (state.seenStreaks[o.label] || 0) < 2) continue;
+      const finalLabel = state.verifiedOverrides[o.label]?.realLabel || o.label;
+      const lastT = state.lastSavedAt[finalLabel] || 0;
       if (forceSave || (nowEpoch - lastT >= 15)) {
         objs.unshift({
           id: Date.now() + Math.floor(Math.random() * 1000),
-          label: o.label,
+          label: finalLabel,
           confidence: o.confidence,
           captured_at: ts,
           image_thumb: thumb,
         });
-        state.lastSavedAt[o.label] = nowEpoch;
+        state.lastSavedAt[finalLabel] = nowEpoch;
         changed = true;
       }
     }
     if (changed) setLocalObjects(objs);
 
-    // 4. Canlı Kutu Çizimi
-    ctx.lineWidth = 2.5;
-    ctx.font = "bold 14px system-ui, sans-serif";
-    for (const o of detectedObjects) {
-      const [x, y, w, h] = o.bbox;
-      ctx.strokeStyle = "#0ea5e9";
-      ctx.strokeRect(x, y, w, h);
-      const tag = `${o.label} %${Math.round(o.confidence * 100)}`;
-      ctx.fillStyle = "rgba(14,165,233,0.85)";
-      ctx.fillRect(x, Math.max(0, y - 22), ctx.measureText(tag).width + 10, 20);
-      ctx.fillStyle = "#04131d";
-      ctx.fillText(tag, x + 5, Math.max(14, y - 7));
-    }
-
-    faceDetections.forEach((f, idx) => {
-      const box = f.detection.box;
-      const m = matchedFaces[idx];
-      const known = m && m.matched;
-      ctx.strokeStyle = known ? "#10b981" : "#f59e0b";
-      ctx.strokeRect(box.x, box.y, box.width, box.height);
-      const label = known ? `${m.name} (%${Math.round(m.confidence * 100)})` : "Tanınmayan Kişi";
-      ctx.fillStyle = known ? "rgba(16,185,129,0.9)" : "rgba(245,158,11,0.9)";
-      ctx.fillRect(box.x, Math.max(0, box.y - 22), ctx.measureText(label).width + 10, 20);
-      ctx.fillStyle = "#04131d";
-      ctx.fillText(label, box.x + 5, Math.max(14, box.y - 7));
-    });
+    renderTrackedOverlay();
 
     const summary = [];
-    if (detectedObjects.length) summary.push("Nesneler: " + [...new Set(detectedObjects.map((o) => o.label))].join(", "));
-    if (matchedFaces.length) summary.push("Yüz: " + matchedFaces.map((f) => (f.matched ? f.name : "Tanınmayan kişi")).join(", "));
+    if (state.trackedObjects.length) {
+      summary.push("Nesneler: " + [...new Set(state.trackedObjects.map((o) => state.verifiedOverrides[o.label]?.realLabel || o.label))].join(", "));
+    }
+    if (state.trackedFaces.length) {
+      summary.push("Yüz: " + state.trackedFaces.map((f) => (f.matched ? f.name : "Tanınmayan kişi")).join(", "));
+    }
     document.getElementById("homeFeedback").textContent = summary.length ? summary.join(" · ") : "Kamerada nesne veya yüz bekleniyor...";
     document.getElementById("scanTimerText").textContent = `Son tarama: ${state.lastScanAt}`;
   } catch (err) {
@@ -683,9 +828,26 @@ async function routeQuestionLocal(question, phoneAiApproved = false) {
     };
   }
   if (!settings.gemini_api_key) {
+    // Abartmadan sadece soruldugunda ucretsiz Turkce Wikipedia ozetine bak
+    try {
+      const topic = qRaw.replace(/(nedir|kimdir|ne demek|ne ise yarar|hakkinda|\?)/gi, "").trim();
+      if (topic.length >= 2) {
+        const wr = await fetch(`https://tr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topic)}`);
+        if (wr.ok) {
+          const wdata = await wr.json();
+          if (wdata.extract) {
+            const shortTxt = wdata.extract.split(". ").slice(0, 2).join(". ") + ".";
+            return { level_name: "Seviye 3 - İnternet Bilgi Özeti", answer: shortTxt };
+          }
+        }
+      }
+    } catch (_) {}
+    const curObjs = state.trackedObjects.map((o) => state.verifiedOverrides[o.label]?.realLabel || o.label);
     return {
-      level_name: "Seviye 3 - API Anahtarı Gerekli",
-      answer: "Seviye 3 canlı görüntü analizi için Gizlilik sekmesinden Gemini API anahtarı ekleyebilirsiniz.",
+      level_name: "Seviye 3 - Yerel Asistan",
+      answer: curObjs.length
+        ? `Şu an kamerada ${[...new Set(curObjs)].join(", ")} görüyorum. Daha detaylı analiz için Gizlilik sekmesinden Gemini API anahtarı ekleyebilirsiniz.`
+        : "Sorunuzu duydum. Daha derin görsel analiz için Gizlilik sekmesinden Gemini API anahtarı ekleyebilirsiniz.",
     };
   }
 
@@ -879,6 +1041,11 @@ document.getElementById("btnLargeText").addEventListener("click", () => { saveLo
 document.getElementById("btnHighContrast").addEventListener("click", () => { saveLocalSettings({ high_contrast: String(!document.body.classList.contains("high-contrast")) }); applySettings(); });
 document.getElementById("selectPhoneAi").addEventListener("change", (e) => saveLocalSettings({ allow_phone_ai: e.target.value }));
 document.getElementById("chkAutoTts").addEventListener("change", (e) => { state.autoTts = e.target.checked; saveLocalSettings({ auto_tts: String(e.target.checked) }); });
+document.getElementById("chkBackgroundMode").addEventListener("change", (e) => {
+  state.backgroundMode = e.target.checked;
+  if (state.backgroundMode && isCameraRunning()) enableWakeLock();
+  else releaseWakeLock();
+});
 document.getElementById("chkOffline").addEventListener("change", (e) => saveLocalSettings({ offline_mode: String(e.target.checked) }));
 document.getElementById("btnSaveKey").addEventListener("click", () => {
   const val = document.getElementById("inputGeminiKey").value.trim();
@@ -906,6 +1073,10 @@ if ("getBattery" in navigator) {
     bat.addEventListener("levelchange", upd);
     bat.addEventListener("chargingchange", upd);
   }).catch(() => {});
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
 applySettings();

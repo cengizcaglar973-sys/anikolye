@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
-  <title>ANIKOLYE | Gerçek Zamanlı Akıllı Kolye</title>
+  <title>ANIKOLYE | Akıllı Kolye</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -12,6 +13,7 @@
     <!-- Üst Başlık -->
     <header class="topbar">
       <div class="brand">
+        <img src="./icon.svg" class="brand-logo" alt="ANIKOLYE" />
         <span class="brand-dot off" id="connDot" aria-hidden="true"></span>
         <div>
           <h1>ANIKOLYE</h1>
@@ -69,7 +71,7 @@
             <p class="hint">ESP32-S3 Sense anlık görüntü URL'si (CORS açık olmalıdır).</p>
           </div>
 
-          <div class="camera-box">
+          <div id="mainCameraBox" class="camera-box">
             <video id="camVideo" autoplay playsinline muted></video>
             <img id="ipCamImg" class="hidden" alt="IP Kamera" crossorigin="anonymous" />
             <canvas id="camOverlay"></canvas>
@@ -172,7 +174,7 @@
         <div class="card">
           <span class="label">Kameradan İzinli Kişi Kaydet</span>
           <div class="stack-form">
-            <div class="camera-box mini-cam-box">
+            <div id="personCamBox" class="camera-box mini-cam-box">
               <video id="personCamPreview" autoplay playsinline muted></video>
               <div id="personCamPlaceholder" class="cam-placeholder">
                 Kamera kapalı. Yüz eklemek için önce kamerayı başlatın.
@@ -213,6 +215,11 @@
             <label class="check-row">
               <input id="chkAutoTts" type="checkbox" checked />
               <span>Yanıtları otomatik sesli oku</span>
+            </label>
+
+            <label class="check-row">
+              <input id="chkBackgroundMode" type="checkbox" checked />
+              <span>Arka plan &amp; uyku koruması (kamera aktifken açık tut)</span>
             </label>
 
             <label class="check-row">

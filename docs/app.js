@@ -615,13 +615,12 @@ async function runScan(forceSave = false) {
     overlay.width = src.w;
     overlay.height = src.h;
 
-    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2 — yüksek doğruluk eşiği %55)
+    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2 — %31 güven eşiği)
     let rawObjects = [];
     if (state.cocoModel) {
-      const preds = await state.cocoModel.detect(src.el, 8, 0.55);
+      const preds = await state.cocoModel.detect(src.el, 12, 0.31);
       for (const p of preds) {
         const trName = TR_LABELS[p.class] || p.class;
-        if (STRICT_LABELS.has(trName) && p.score < 0.72) continue;
         rawObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
       }
     }

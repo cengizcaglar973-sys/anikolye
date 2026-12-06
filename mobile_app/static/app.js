@@ -128,11 +128,11 @@ async function loadModels() {
   } catch (_) {}
 
   try {
-    badge.textContent = "Gelişmiş Nesne Modeli Yükleniyor...";
+    badge.textContent = "Hızlı Nesne Modeli Yükleniyor...";
     if (typeof cocoSsd !== "undefined") {
       state.cocoModel = await withTimeout(
-        cocoSsd.load({ base: "mobilenet_v2" }),
-        30000,
+        cocoSsd.load({ base: "lite_mobilenet_v2" }),
+        25000,
         "Nesne modeli"
       );
       objOk = true;
@@ -142,11 +142,11 @@ async function loadModels() {
   }
 
   try {
-    badge.textContent = "1000+ Nesne Sınıflandırıcı Yükleniyor...";
+    badge.textContent = "Ek Nesne Sınıflandırıcı Yükleniyor...";
     if (typeof mobilenet !== "undefined") {
       state.mobilenetModel = await withTimeout(
-        mobilenet.load({ version: 2, alpha: 1.0 }),
-        30000,
+        mobilenet.load({ version: 2, alpha: 0.50 }),
+        25000,
         "MobileNet"
       );
       clsOk = true;
@@ -292,20 +292,22 @@ async function runScan(forceSave = false) {
     overlay.height = video.videoHeight;
     ctx.clearRect(0, 0, overlay.width, overlay.height);
 
-    // 1. Gelişmiş Nesne Tanıma (COCO-SSD mobilenet_v2 + MobileNet 1000-sınıf)
+    // 1. Hızlı Nesne Tanıma (COCO-SSD lite_mobilenet_v2)
     let detectedObjects = [];
     if (state.cocoModel) {
-      const preds = await state.cocoModel.detect(video, 15, 0.30);
+      const preds = await state.cocoModel.detect(video, 12, 0.31);
       for (const p of preds) {
         const trName = TR_LABELS[p.class] || p.class;
         detectedObjects.push({ label: trName, confidence: Number(p.score.toFixed(2)), bbox: p.bbox });
       }
     }
 
-    if (state.mobilenetModel) {
+    state.scanCount = (state.scanCount || 0) + 1;
+    const onlyPersonOrEmpty = detectedObjects.length === 0 || detectedObjects.every((o) => o.label === "kişi");
+    if (state.mobilenetModel && onlyPersonOrEmpty && (forceSave || state.scanCount % 2 === 0)) {
       const clsPreds = await state.mobilenetModel.classify(video, 3);
       for (const c of clsPreds) {
-        if (c.probability < 0.22) continue;
+        if (c.probability < 0.25) continue;
         const tr = translateImageNet(c.className);
         if (tr && !detectedObjects.some((o) => o.label === tr)) {
           detectedObjects.push({
@@ -319,7 +321,6 @@ async function runScan(forceSave = false) {
     }
 
     // 2. Yüz Algılama + 128-D (Her 2 taramada bir yüz, her 0.5sn'de nesne)
-    state.scanCount = (state.scanCount || 0) + 1;
     let faceDetections = [];
     let faceDescriptors = [];
     if (state.faceReady && (forceSave || state.scanCount % 2 === 1)) {
